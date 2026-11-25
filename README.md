@@ -2,7 +2,7 @@
 
 # Firefox WebHID
 
-[![Mozilla Add-on](https://img.shields.io/amo/v/webhid?style=flat)](https://addons.mozilla.org/en-US/firefox/addon/webhid/) [![Users](https://img.shields.io/amo/users/webhid?style=flat)](https://addons.mozilla.org/en-US/firefox/addon/webhid/) [![Codacy grade](https://img.shields.io/codacy/grade/ee1ff63757e3419493edcb002adb6d6e?style=flat)](https://app.codacy.com/gh/OpenPolyfill/WebHID/dashboard) [![License](https://img.shields.io/github/license/OpenPolyfill/WebHID?style=flat)](LICENSE) [![Sponsor me](https://img.shields.io/badge/Sponsor-❤-ff69b4)](https://github.com/sponsors/K4zoku) [![Ko‑fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-29abe0)](https://ko-fi.com/k4zoku)
+[![Mozilla Add-on](https://img.shields.io/amo/v/webhid?style=flat)](https://addons.mozilla.org/en-US/firefox/addon/webhid/) [![Users](https://img.shields.io/amo/users/webhid?style=flat)](https://addons.mozilla.org/en-US/firefox/addon/webhid/) [![Codacy grade](https://img.shields.io/codacy/grade/ee1ff63757e3419493edcb002adb6d6e?style=flat)](https://app.codacy.com/gh/OpenPolyfill/WebHID/dashboard) [![AI:W WRITE](https://img.shields.io/badge/AI-WRITE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com) [![License](https://img.shields.io/github/license/OpenPolyfill/WebHID?style=flat)](LICENSE) [![Sponsor me](https://img.shields.io/badge/Sponsor-❤-ff69b4)](https://github.com/sponsors/K4zoku) [![Ko‑fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-29abe0)](https://ko-fi.com/k4zoku)
 
 </div>
 
@@ -55,7 +55,7 @@ Step-by-step instructions for Linux, macOS, and Windows: [docs/INSTALLATION.md](
 2. Open a website that uses WebHID and click its device or connect button.
 3. Pick your device in the chooser and connect.
 
-**Firefox 154 Local Network Access**: in the observed Firefox 154 behavior, worker WebSocket and WebTransport connections are subject to local-network permission. A WebSocket attempt can surface the LNA prompt, while WebTransport may retry without showing one until permission has been granted. This is version-specific behavior, not a stable browser contract.
+**Firefox 154+ Local Network Access**: in the observed Firefox 154 behavior, worker WebSocket and WebTransport connections are subject to local-network permission. A WebSocket attempt can surface the LNA prompt, while WebTransport may retry without showing one until permission has been granted. This is version-specific behavior, not a stable browser contract.
 
 If you want to use **WebTransport**, there are two observed workarounds:
 
