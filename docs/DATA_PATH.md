@@ -156,6 +156,8 @@ A Session is a unit of ownership and transport authority. An Entry is the shared
 
 A later or concurrent open registers another logical Session against the already-published Entry. It shares the physical HID handle, reader, and I/O worker. It does not inherently reopen hidapi or start another reader or worker.
 
+On Windows and macOS that Entry holds two hidapi handles for the interface, one for the reader and one for the I/O worker. `HidDevice` is not `Sync` there, so each handle sits behind a Mutex. The reader keeps its Mutex for the whole 500 ms blocking read and takes it again right away, so a worker that shared the handle could wait indefinitely while the device is idle. Linux shares one handle without a Mutex.
+
 ### Close, frame replacement, and failure
 
 Closing one Session removes its `ws_auth_hash` mapping, revokes its transport capability, signals cancellation, and refreshes NM authority for the relevant client. The Entry remains live while another active Session references the device. The last close, reader error, or force-close removes the Entry, advances `io_epoch`, wakes the reader-start gate, stops the I/O worker, and joins the physical lifetime.

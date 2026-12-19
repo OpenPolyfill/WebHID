@@ -1040,9 +1040,21 @@ impl DeviceManager {
         ws_auth_hash: &str,
         reservation: Arc<OpenReservation>,
     ) -> anyhow::Result<(u32, String)> {
+        #[cfg(target_os = "linux")]
         let (info, uses_numbered_reports, device) = tokio::task::spawn_blocking({
             let opener = Arc::clone(&self.opener);
             move || (opener)(device_id)
+        })
+        .await
+        .map_err(|e| anyhow!("open task join failed: {e}"))??;
+        #[cfg(not(target_os = "linux"))]
+        let (info, uses_numbered_reports, device, write_device) = tokio::task::spawn_blocking({
+            let opener = Arc::clone(&self.opener);
+            move || -> anyhow::Result<_> {
+                let (info, numbered, device) = (opener)(device_id)?;
+                let (_, _, write_device) = (opener)(device_id)?;
+                Ok((info, numbered, device, write_device))
+            }
         })
         .await
         .map_err(|e| anyhow!("open task join failed: {e}"))??;
@@ -1069,6 +1081,10 @@ impl DeviceManager {
         let device_arc: DeviceHandle = Arc::new(device);
         #[cfg(not(target_os = "linux"))]
         let device_arc: DeviceHandle = Arc::new(Mutex::new(device));
+        #[cfg(target_os = "linux")]
+        let io_device = Arc::clone(&device_arc);
+        #[cfg(not(target_os = "linux"))]
+        let io_device: DeviceHandle = Arc::new(Mutex::new(write_device));
         {
             let _lifecycle = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
             let current = !reservation.invalidated.load(Ordering::SeqCst)
@@ -1114,8 +1130,7 @@ impl DeviceManager {
             ws_auth_hashes: Arc::clone(&self.ws_auth_hashes),
             device_info: info.clone(),
         });
-        let io_handle =
-            spawn_device_io_worker(Arc::clone(&device_arc), Arc::clone(&io_epoch), io_rx);
+        let io_handle = spawn_device_io_worker(io_device, Arc::clone(&io_epoch), io_rx);
 
         let mut entry = Some(Entry {
             reader_start: Arc::clone(&reader_start),
