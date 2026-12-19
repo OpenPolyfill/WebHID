@@ -1672,3 +1672,40 @@ fn test_compute_ws_auth_hash_differs_on_nonce() {
     let h2 = compute_ws_auth_hash(&token, &test_nonce(0x02));
     assert_ne!(h1, h2);
 }
+
+/// Requests must not wait for the reader of an idle device. Needs real
+/// hardware: WEBHID_TEST_DEVICE=<hex id from `webhid-daemon dump`>.
+/// Feature report 0xff is undeclared, so the OS rejects it and nothing is written.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn test_requests_do_not_wait_for_idle_reader() {
+    let id = std::env::var("WEBHID_TEST_DEVICE").expect("WEBHID_TEST_DEVICE");
+    let id = u32::from_str_radix(&id, 16).unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let mgr = DeviceManager::new(tx);
+    let (_, token) = mgr.open(id, 1).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let io_tx = mgr.devices.lock().unwrap()[&id].io_tx.clone().unwrap();
+    let epoch = Arc::clone(&mgr.devices.lock().unwrap()[&id].io_epoch);
+    for _ in 0..8 {
+        let started = std::time::Instant::now();
+        let (reply, result) = oneshot::channel();
+        let command = IoCommand::FeatureRead {
+            epoch: epoch.load(Ordering::SeqCst),
+            validity: atomic_validity(),
+            report_id: 0xff,
+            buf_size: 65,
+            reply,
+        };
+        let sent = send_io_command(io_tx.clone(), command, result);
+        let answer = tokio::time::timeout(std::time::Duration::from_millis(200), sent).await;
+        println!(
+            "{:?} {:?}",
+            started.elapsed(),
+            answer.as_ref().map(|r| r.is_ok())
+        );
+        assert!(answer.is_ok(), "request waited for the reader");
+    }
+    drop(io_tx);
+    mgr.close(id, &token, 1).unwrap();
+}
