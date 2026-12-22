@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync, existsSync, chmodSync } from 'fs'
 import { resolve, join, dirname, basename } from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 import { execFileSync } from 'child_process'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -175,7 +175,7 @@ function prepareRpmTree(rpmRoot) {
   }
 }
 
-function writeRpmSpec(rpmRoot, ver, binDir) {
+export function writeRpmSpec(rpmRoot, ver, binDir) {
   const nmFileList = NM_BROWSERS.flatMap((b) => [
     `/usr/lib/${b}/native-messaging-hosts/webhid.forwarder_nm_host.json`,
     `/usr/lib/${b}/native-messaging-hosts/webhid.daemon_nm_host.json`
@@ -218,14 +218,17 @@ function writeRpmSpec(rpmRoot, ver, binDir) {
       `exit 0`,
       ``,
       `%post`,
-      `%systemd_post webhid-daemon.service`,
+      `# Plain systemctl calls: systemd scriptlet macros need systemd-rpm-macros,`,
+      `# and an unexpanded macro line reaches the shell.`,
+      `if [ $1 -eq 1 ]; then systemctl preset webhid-daemon.service >/dev/null 2>&1 || :; fi`,
       `udevadm control --reload-rules 2>/dev/null || :`,
       ``,
       `%preun`,
-      `%systemd_preun webhid-daemon.service`,
+      `if [ $1 -eq 0 ]; then systemctl --no-reload disable --now webhid-daemon.service >/dev/null 2>&1 || :; fi`,
       ``,
       `%postun`,
-      `%systemd_postun webhid-daemon.service`,
+      `systemctl daemon-reload >/dev/null 2>&1 || :`,
+      `if [ $1 -ge 1 ]; then systemctl try-restart webhid-daemon.service >/dev/null 2>&1 || :; fi`,
       `udevadm control --reload-rules 2>/dev/null || :`,
       ``,
       `%files`,
@@ -344,28 +347,35 @@ function usage() {
   die(`Usage: node build-package.mjs <deb|rpm|msi> [--version=<ver>] [--arch=<arch>]`)
 }
 
-const type = process.argv[2]
-if (!type) usage()
+function main() {
+  const type = process.argv[2]
+  if (!type) usage()
 
-let ver = pkg.version
-let arch = ''
+  let ver = pkg.version
+  let arch = ''
 
-const args = process.argv.slice(3)
-for (const a of args) {
-  if (a.startsWith('--version=')) ver = a.split('=')[1]
-  else if (a.startsWith('--arch=')) arch = a.split('=')[1]
+  const args = process.argv.slice(3)
+  for (const a of args) {
+    if (a.startsWith('--version=')) ver = a.split('=')[1]
+    else if (a.startsWith('--arch=')) arch = a.split('=')[1]
+  }
+
+  switch (type) {
+    case 'deb':
+      buildDeb(ver, arch || 'amd64')
+      break
+    case 'rpm':
+      buildRpm(ver, arch || 'x86_64')
+      break
+    case 'msi':
+      buildMsi(ver, arch || 'x86_64')
+      break
+    default:
+      usage()
+  }
 }
 
-switch (type) {
-  case 'deb':
-    buildDeb(ver, arch || 'amd64')
-    break
-  case 'rpm':
-    buildRpm(ver, arch || 'x86_64')
-    break
-  case 'msi':
-    buildMsi(ver, arch || 'x86_64')
-    break
-  default:
-    usage()
+// Run the CLI only when executed directly, so tests can import writeRpmSpec.
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main()
 }
