@@ -25,7 +25,7 @@ url="https://github.com/OpenPolyfill/WebHID"
 arch="x86_64 aarch64"
 license="MIT"
 depends="eudev-libs"
-makedepends="cargo pkgconf rust bash patch"
+makedepends="cargo pkgconf rust"
 install="$pkgname.pre-install"
 options="!tracedeps"
 pkggroups="webhid"
@@ -51,9 +51,6 @@ prepare() {
 
 build() {
 	cd "$_srcdir"
-	# Direct cargo build (the repo Makefile only wraps this in npm). The
-	# repo's .cargo/config.toml rustc-wrapper applies the hidapi patches,
-	# which is why bash+patch are in makedepends.
 	cargo build --release --frozen \
 		--manifest-path "crates/Cargo.toml" \
 		-p webhid-daemon -p webhid-native-messaging

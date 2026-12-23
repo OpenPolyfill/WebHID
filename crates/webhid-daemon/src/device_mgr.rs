@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
 use bytes::Bytes;
-use hidapi::HidDevice;
+use hidapi::{HidDevice, HidReportReader, HidReportWriter};
 use sha2::{Digest, Sha256};
 
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -19,48 +19,26 @@ pub const MODE_NM: &str = "nm";
 pub const MODE_WS: &str = "ws";
 pub const MODE_WT: &str = "wt";
 
-#[cfg(target_os = "linux")]
-pub(crate) type DeviceHandle = Arc<HidDevice>;
-#[cfg(not(target_os = "linux"))]
-pub(crate) type DeviceHandle = Arc<Mutex<HidDevice>>;
-
-/// Run a closure against the inner `HidDevice`. On Linux this is a direct
-/// borrow (no Mutex). On other platforms it acquires the Mutex.
-#[cfg(target_os = "linux")]
-#[inline]
-pub(crate) fn with_device<R>(handle: &DeviceHandle, f: impl FnOnce(&HidDevice) -> R) -> R {
-    f(handle.as_ref())
-}
-#[cfg(not(target_os = "linux"))]
-#[inline]
-pub(crate) fn with_device<R>(handle: &DeviceHandle, f: impl FnOnce(&HidDevice) -> R) -> R {
-    f(&*handle.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
 /// Run one HID operation on the persistent per-device I/O worker.
 trait DeviceIo: Send + 'static {
-    fn output(&self, report_id: u8, data: &[u8]) -> std::io::Result<()>;
-    fn feature_write(&self, report_id: u8, data: &[u8]) -> std::io::Result<()>;
-    fn feature_read(&self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>>;
+    fn output(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()>;
+    fn feature_write(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()>;
+    fn feature_read(&mut self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>>;
 }
 
-struct HidDeviceIo(DeviceHandle);
+struct HidDeviceIo(HidReportWriter);
 
 impl DeviceIo for HidDeviceIo {
-    fn output(&self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
-        with_device(&self.0, |dev| hid::write_report(dev, report_id, data))
+    fn output(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
+        hid::write_report(&mut self.0, report_id, data)
     }
 
-    fn feature_write(&self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
-        with_device(&self.0, |dev| {
-            hid::write_feature_report(dev, report_id, data)
-        })
+    fn feature_write(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
+        hid::write_feature_report(&mut self.0, report_id, data)
     }
 
-    fn feature_read(&self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>> {
-        with_device(&self.0, |dev| {
-            hid::read_feature_report(dev, report_id, buf_size)
-        })
+    fn feature_read(&mut self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>> {
+        hid::read_feature_report(&mut self.0, report_id, buf_size)
     }
 }
 
@@ -286,7 +264,7 @@ pub struct DeviceManager {
 /// Parameters for a freshly opened device's background input reader.
 struct ReaderConfig {
     dev_id: u32,
-    dev_for_task: DeviceHandle,
+    dev_for_task: HidReportReader,
     nm_hot: NmHotMap,
     non_nm_sessions: Arc<AtomicUsize>,
     stop_flag: Arc<AtomicBool>,
@@ -305,7 +283,7 @@ struct ReaderConfig {
     device_info: DeviceInfo,
 }
 fn spawn_io_worker<D>(
-    device: D,
+    mut device: D,
     epoch: Arc<AtomicU64>,
     mut receiver: mpsc::Receiver<IoCommand>,
 ) -> JoinHandle<()>
@@ -350,7 +328,7 @@ where
 }
 
 fn spawn_device_io_worker(
-    device: DeviceHandle,
+    device: HidReportWriter,
     epoch: Arc<AtomicU64>,
     receiver: mpsc::Receiver<IoCommand>,
 ) -> JoinHandle<()> {
@@ -1065,10 +1043,7 @@ impl DeviceManager {
             ));
         let read_buf_size = (max_payload as usize + 1).clamp(64, crate::hid::MAX_READ_BUFFER);
 
-        #[cfg(target_os = "linux")]
-        let device_arc: DeviceHandle = Arc::new(device);
-        #[cfg(not(target_os = "linux"))]
-        let device_arc: DeviceHandle = Arc::new(Mutex::new(device));
+        let (dev_for_task, writer) = device.into_report_halves();
         {
             let _lifecycle = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
             let current = !reservation.invalidated.load(Ordering::SeqCst)
@@ -1093,7 +1068,6 @@ impl DeviceManager {
         let reader_start: ReaderStartGate = Arc::new((Mutex::new(false), Condvar::new()));
         let io_epoch = Arc::new(AtomicU64::new(0));
         let (io_tx, io_rx) = mpsc::channel(128);
-        let dev_for_task = Arc::clone(&device_arc);
         let handle = self.spawn_reader(ReaderConfig {
             dev_id: id,
             dev_for_task,
@@ -1114,8 +1088,7 @@ impl DeviceManager {
             ws_auth_hashes: Arc::clone(&self.ws_auth_hashes),
             device_info: info.clone(),
         });
-        let io_handle =
-            spawn_device_io_worker(Arc::clone(&device_arc), Arc::clone(&io_epoch), io_rx);
+        let io_handle = spawn_device_io_worker(writer, Arc::clone(&io_epoch), io_rx);
 
         let mut entry = Some(Entry {
             reader_start: Arc::clone(&reader_start),
@@ -1233,7 +1206,7 @@ impl DeviceManager {
     fn spawn_reader(&self, cfg: ReaderConfig) -> JoinHandle<()> {
         let ReaderConfig {
             dev_id,
-            dev_for_task,
+            mut dev_for_task,
             start_gate,
             stop_flag,
             uses_numbered_reports,
@@ -1283,9 +1256,7 @@ impl DeviceManager {
                 if stop_flag.load(Ordering::SeqCst) {
                     break;
                 }
-                let read_result = with_device(&dev_for_task, |d| {
-                    hid::read_with_timeout(d, 500, read_buf_size)
-                });
+                let read_result = hid::read_with_timeout(&mut dev_for_task, 500, read_buf_size);
                 match read_result {
                     Ok(buf) => {
                         let (report_id, data): (u8, Bytes) = if uses_numbered_reports {

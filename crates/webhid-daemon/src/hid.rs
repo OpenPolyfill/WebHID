@@ -1,6 +1,6 @@
 //! HID device access via hidapi (cross-platform) + udev hot-plug (Linux).
 
-use hidapi::{DeviceInfo as HidDeviceInfo, HidApi, HidDevice};
+use hidapi::{DeviceInfo as HidDeviceInfo, HidApi, HidDevice, HidReportReader, HidReportWriter};
 use std::cell::RefCell;
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
@@ -689,7 +689,7 @@ pub const MAX_READ_BUFFER: usize = 4096;
 /// `buf_size` must cover the largest declared input report plus its
 /// report-id byte.
 pub fn read_with_timeout(
-    dev: &HidDevice,
+    dev: &mut HidReportReader,
     timeout_ms: i32,
     buf_size: usize,
 ) -> std::io::Result<Vec<u8>> {
@@ -710,7 +710,11 @@ pub fn read_with_timeout(
 }
 
 /// Write a HID output report.  hidapi expects the first byte to be the report ID.
-pub fn write_report(dev: &HidDevice, report_id: u8, payload: &[u8]) -> std::io::Result<()> {
+pub fn write_report(
+    dev: &mut HidReportWriter,
+    report_id: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
     WRITE_BUF.with(|buf| {
         let mut buf = buf.borrow_mut();
         buf.clear();
@@ -734,7 +738,7 @@ pub fn write_report(dev: &HidDevice, report_id: u8, payload: &[u8]) -> std::io::
 /// `buf_size` must cover the largest declared feature report plus its
 /// report-id byte.
 pub fn read_feature_report(
-    dev: &HidDevice,
+    dev: &mut HidReportWriter,
     report_id: u8,
     buf_size: usize,
 ) -> std::io::Result<Vec<u8>> {
@@ -751,7 +755,11 @@ pub fn read_feature_report(
 
 /// Send a HID feature report.  hidapi's `send_feature_report` expects
 /// the first byte to be the report ID.
-pub fn write_feature_report(dev: &HidDevice, report_id: u8, payload: &[u8]) -> std::io::Result<()> {
+pub fn write_feature_report(
+    dev: &mut HidReportWriter,
+    report_id: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
     WRITE_BUF.with(|buf| {
         let mut buf = buf.borrow_mut();
         buf.clear();

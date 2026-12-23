@@ -41,7 +41,7 @@ struct MockDeviceIo {
 }
 
 impl DeviceIo for MockDeviceIo {
-    fn output(&self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
+    fn output(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
         self.calls
             .lock()
             .unwrap()
@@ -49,7 +49,7 @@ impl DeviceIo for MockDeviceIo {
         Ok(())
     }
 
-    fn feature_write(&self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
+    fn feature_write(&mut self, report_id: u8, data: &[u8]) -> std::io::Result<()> {
         self.calls
             .lock()
             .unwrap()
@@ -57,7 +57,7 @@ impl DeviceIo for MockDeviceIo {
         Ok(())
     }
 
-    fn feature_read(&self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>> {
+    fn feature_read(&mut self, report_id: u8, buf_size: usize) -> std::io::Result<Vec<u8>> {
         self.calls
             .lock()
             .unwrap()

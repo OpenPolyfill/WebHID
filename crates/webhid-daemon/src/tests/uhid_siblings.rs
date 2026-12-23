@@ -14,7 +14,9 @@ use std::os::unix::io::RawFd;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use webhid_mock::linux::{build_create_event, build_destroy_event, open_uhid, write_event};
+use webhid_mock::linux::{
+    build_create_event, build_destroy_event, build_input_event, open_uhid, write_event,
+};
 
 /// Obscure test-only identity: two sibling virtual devices that share one
 /// normalized sysfs base (`/sys/devices/virtual/misc/uhid/0003:16C0:BA5E`)
@@ -188,4 +190,40 @@ fn uhid_genuine_duplicates_merge_into_one_identity() {
         info.raw_descriptor, desc,
         "open(merged id) must select one of the identical interfaces"
     );
+}
+
+/// Input and output own one HID handle, and either half may outlive the other.
+#[test]
+fn uhid_report_halves_can_read_and_write_independently() {
+    let _guard = uhid_lock();
+    let Some(device) = create_uhid_device("webhid-duplex-test", &fixture("vendor.bin")) else {
+        return;
+    };
+    let devices = wait_for_enumeration(1);
+    let (_, _, handle) = crate::hid::open_by_device_id(devices[0].device_id).expect("open hidraw");
+    let (mut reader, mut writer) = handle.into_report_halves();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (written_tx, written_rx) = std::sync::mpsc::channel();
+
+    std::thread::scope(|scope| {
+        let read = scope.spawn(move || {
+            ready_tx.send(()).unwrap();
+            crate::hid::read_with_timeout(&mut reader, 5000, 65)
+        });
+        ready_rx.recv().unwrap();
+        scope.spawn(move || {
+            let result = crate::hid::write_report(&mut writer, 1, &[0x31; 64]);
+            drop(writer);
+            written_tx.send(result).unwrap();
+        });
+        written_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("output must not wait for input")
+            .expect("write output report");
+
+        let mut input = [0x42; 65];
+        input[0] = 1;
+        write_event(device.0, &build_input_event(&input).unwrap()).unwrap();
+        assert_eq!(read.join().unwrap().unwrap(), input);
+    });
 }
