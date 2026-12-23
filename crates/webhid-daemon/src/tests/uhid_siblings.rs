@@ -78,21 +78,28 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()))
 }
 
-/// Poll `enumerate()` until `expected` test-vid/pid devices are visible.
-fn wait_for_enumeration(expected: usize) -> Vec<webhid::DeviceInfo> {
+/// Poll until enough fixtures enumerate, optionally requiring a readable descriptor.
+fn wait_for_enumeration(expected: usize, descriptor: Option<&[u8]>) -> Vec<webhid::DeviceInfo> {
     let start = Instant::now();
     loop {
         if let Ok(devs) = crate::hid::enumerate() {
             let mine: Vec<webhid::DeviceInfo> = devs
                 .into_iter()
-                .filter(|d| d.vendor_id == VID && d.product_id == PID)
+                .filter(|d| {
+                    d.vendor_id == VID
+                        && d.product_id == PID
+                        && descriptor.is_none_or(|desc| d.raw_descriptor == desc)
+                })
                 .collect();
             if mine.len() >= expected {
                 return mine;
             }
         }
         if start.elapsed() > Duration::from_secs(10) {
-            panic!("uhid test devices did not enumerate within 10s (expected {expected})");
+            panic!(
+                "UHID fixtures not ready within 10s (expected {expected}, descriptor required: {})",
+                descriptor.is_some()
+            );
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -117,7 +124,7 @@ fn uhid_sibling_interfaces_get_distinct_ids_and_open_their_own_interface() {
         return;
     };
 
-    let mine = wait_for_enumeration(2);
+    let mine = wait_for_enumeration(2, None);
     assert_eq!(mine.len(), 2, "both sibling interfaces must enumerate");
 
     let id_a = mine
@@ -172,7 +179,7 @@ fn uhid_genuine_duplicates_merge_into_one_identity() {
         return;
     };
 
-    let mine = wait_for_enumeration(1);
+    let mine = wait_for_enumeration(1, None);
     assert_eq!(
         mine.len(),
         1,
@@ -196,10 +203,11 @@ fn uhid_genuine_duplicates_merge_into_one_identity() {
 #[test]
 fn uhid_report_halves_can_read_and_write_independently() {
     let _guard = uhid_lock();
-    let Some(device) = create_uhid_device("webhid-duplex-test", &fixture("vendor.bin")) else {
+    let descriptor = fixture("vendor.bin");
+    let Some(device) = create_uhid_device("webhid-duplex-test", &descriptor) else {
         return;
     };
-    let devices = wait_for_enumeration(1);
+    let devices = wait_for_enumeration(1, Some(&descriptor));
     let (_, _, handle) = crate::hid::open_by_device_id(devices[0].device_id).expect("open hidraw");
     let (mut reader, mut writer) = handle.into_report_halves();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
