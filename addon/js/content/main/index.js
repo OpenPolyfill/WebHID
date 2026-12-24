@@ -2948,13 +2948,19 @@
    * @returns {Worker}
    */
   function PatchedWorker(url, opts) {
-    const instance = new NativeWorker(url, opts)
+    const newTarget = new.target || PatchedWorker
+    const instance = reflect.construct(NativeWorker, [url, opts], newTarget)
+    const inheritedTerminate = instance.terminate
     const state = { clientKey: null, terminated: false, sent: false }
     object.defineProperty(instance, 'terminate', {
       value: () => {
         state.terminated = true
         destroyWorkerClient(state)
-        callNative(nativeWorkerTerminate, instance)
+        if (typeof inheritedTerminate === 'function' && inheritedTerminate !== nativeWorkerTerminate) {
+          reflect.apply(inheritedTerminate, instance, [])
+        } else {
+          callNative(nativeWorkerTerminate, instance)
+        }
       },
       writable: true,
       configurable: true

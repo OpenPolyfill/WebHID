@@ -45,6 +45,36 @@ test('Dedicated Worker exposes WebHID APIs without requestDevice', async ({ work
   })
 })
 
+test('Subclassing Worker preserves the subclass prototype', async ({ workerHidPage }) => {
+  const result = await workerHidPage.evaluate(() => {
+    class ExtendedWorker extends Worker {
+      ping() {
+        return 'pong'
+      }
+      terminate() {
+        this.subclassTerminateCalled = true
+        super.terminate()
+      }
+    }
+    const worker = new ExtendedWorker(`/plain-worker.js?_=${Date.now()}`)
+    const result = {
+      typeofPing: typeof worker.ping,
+      ping: typeof worker.ping === 'function' ? worker.ping() : null,
+      instanceOfSubclass: worker instanceof ExtendedWorker,
+      subclassTerminateCalled: false
+    }
+    worker.terminate()
+    result.subclassTerminateCalled = worker.subclassTerminateCalled === true
+    return result
+  })
+  expect(result).toEqual({
+    typeofPing: 'function',
+    ping: 'pong',
+    instanceOfSubclass: true,
+    subclassTerminateCalled: true
+  })
+})
+
 test('Terminating an unrelated dedicated Worker cleans up without a timeout warning', async ({
   workerHidPage
 }) => {
