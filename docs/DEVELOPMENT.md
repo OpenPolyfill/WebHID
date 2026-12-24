@@ -38,7 +38,7 @@ npm run test:rs
 npm run lint
 npm run lint:js
 npm run lint:rs
-npm run test:browser:src
+npm run test:browser
 ```
 
 The existing `.cargo/config.toml` rustc wrapper remains active. Check Linux E2E device access from inside the container with:
@@ -171,8 +171,7 @@ The harness downloads and patches its Firefox revision on first test launch. It 
 ```sh
 npm ci
 npm test
-# Browser checks against the source or built addon:
-npm run test:browser:src
+# Build and test the staged addon:
 npm run test:browser
 npm run test:conformance:wpt
 ```
@@ -180,6 +179,8 @@ npm run test:conformance:wpt
 Run the Chromium internal-derived cases by themselves with `npm run test:conformance:chromium-internal`. This is a Firefox Playwright project. It uses the normal E2E daemon-as-Native-Messaging-host fixture and `chromium-internal.bin`; it does not launch Chromium or depend on Chromium extension APIs. Coverage includes request validation and cancellation, device metadata and object identity, open/close state, supported input/output/feature writes, permission revocation, and hotplug.
 
 Tests that inject Chromium Mojo service or connection failures, depend on fake physical-device IDs or `GCController`, or require a specific physical HID device are not ported. The mock returns empty feature-report data, so feature reads are not included.
+
+Playwright loads the staged addon in `dist/addon` by default. Run `npm run build:addon` before running individual suites directly; `EXTENSION_PATH` can point to a different build.
 
 The standard Playwright configuration is `tests/playwright.config.ts`. E2E runs use daemon-as-Native-Messaging-host mode and one worker because tests share virtual HID devices. They require the debug binaries (`cargo build --manifest-path crates/Cargo.toml`) and Linux `/dev/uhid` access. The existing Linux setup below installs `manifests/72-webhid-e2e.rules`.
 

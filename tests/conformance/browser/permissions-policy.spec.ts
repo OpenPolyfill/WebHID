@@ -36,6 +36,13 @@ async function readHidState(page: Page): Promise<PermResult> {
   })
 }
 
+async function readHidPermission(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const status = await navigator.permissions.query({ name: 'hid' as PermissionName })
+    return status.state
+  })
+}
+
 test.describe('Permissions Policy', () => {
   test.describe.configure({ mode: 'parallel' })
 
@@ -45,6 +52,7 @@ test.describe('Permissions Policy', () => {
     expect(r!.isTop).toBe(true)
     expect(r!.isCrossOrigin).toBe(false)
     expectHidAllowed(r)
+    expect(await readHidPermission(page)).toBe('prompt')
   })
 
   test('B1/B3: hid=() blocks hid', async ({ page, pageUrl }) => {
@@ -55,6 +63,7 @@ test.describe('Permissions Policy', () => {
     const r = await waitForPermResult(page)
     expect(r).not.toBeNull()
     expectHidBlocked(r)
+    expect(await readHidPermission(page)).toBe('denied')
   })
 })
 

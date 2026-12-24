@@ -126,8 +126,6 @@ export function loadWebRequest({ siteSettings = Promise.resolve({}) } = {}) {
     },
     bgState: {
       workerPolyfillSites,
-      permissionsPolicy: new Map(),
-      frameDelegations: new Map(),
       shadowArms: new Map(),
       cspFrameNavigations,
       cspStorageQueues,
@@ -153,7 +151,6 @@ export function loadWebRequest({ siteSettings = Promise.resolve({}) } = {}) {
       rewriteCspForBlob: () => null,
       urlOrigin: (value) => new URL(value).origin,
       frameKey: (tabId, frameId, origin) => `${tabId}:${frameId}:${origin}`,
-      documentFrameKey: () => '',
       allowInlineScript: () => null
     },
     loadSiteSettings: (origin) =>

@@ -14,7 +14,7 @@ const directoryPath = dirname(fileURLToPath(import.meta.url))
 
 export const EXTENSION_PATH = process.env.EXTENSION_PATH
   ? resolve(process.env.EXTENSION_PATH)
-  : resolve(directoryPath, '..', '..', 'addon')
+  : resolve(directoryPath, '..', '..', 'dist', 'addon')
 const EXTENSION_ID = 'webhid@k4zoku.dev'
 export function getWebHidExtension(extensions: FirefoxExtensions): FirefoxExtension {
   const extension = extensions.get(EXTENSION_ID)
