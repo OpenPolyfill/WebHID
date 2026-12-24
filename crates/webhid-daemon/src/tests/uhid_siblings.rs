@@ -14,7 +14,9 @@ use std::os::unix::io::RawFd;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use webhid_mock::linux::{build_create_event, build_destroy_event, open_uhid, write_event};
+use webhid_mock::linux::{
+    build_create_event, build_destroy_event, build_input_event, open_uhid, write_event,
+};
 
 /// Obscure test-only identity: two sibling virtual devices that share one
 /// normalized sysfs base (`/sys/devices/virtual/misc/uhid/0003:16C0:BA5E`)
@@ -76,21 +78,28 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()))
 }
 
-/// Poll `enumerate()` until `expected` test-vid/pid devices are visible.
-fn wait_for_enumeration(expected: usize) -> Vec<webhid::DeviceInfo> {
+/// Poll until enough fixtures enumerate, optionally requiring a readable descriptor.
+fn wait_for_enumeration(expected: usize, descriptor: Option<&[u8]>) -> Vec<webhid::DeviceInfo> {
     let start = Instant::now();
     loop {
         if let Ok(devs) = crate::hid::enumerate() {
             let mine: Vec<webhid::DeviceInfo> = devs
                 .into_iter()
-                .filter(|d| d.vendor_id == VID && d.product_id == PID)
+                .filter(|d| {
+                    d.vendor_id == VID
+                        && d.product_id == PID
+                        && descriptor.is_none_or(|desc| d.raw_descriptor == desc)
+                })
                 .collect();
             if mine.len() >= expected {
                 return mine;
             }
         }
         if start.elapsed() > Duration::from_secs(10) {
-            panic!("uhid test devices did not enumerate within 10s (expected {expected})");
+            panic!(
+                "UHID fixtures not ready within 10s (expected {expected}, descriptor required: {})",
+                descriptor.is_some()
+            );
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -115,7 +124,7 @@ fn uhid_sibling_interfaces_get_distinct_ids_and_open_their_own_interface() {
         return;
     };
 
-    let mine = wait_for_enumeration(2);
+    let mine = wait_for_enumeration(2, None);
     assert_eq!(mine.len(), 2, "both sibling interfaces must enumerate");
 
     let id_a = mine
@@ -170,7 +179,7 @@ fn uhid_genuine_duplicates_merge_into_one_identity() {
         return;
     };
 
-    let mine = wait_for_enumeration(1);
+    let mine = wait_for_enumeration(1, None);
     assert_eq!(
         mine.len(),
         1,
@@ -188,4 +197,41 @@ fn uhid_genuine_duplicates_merge_into_one_identity() {
         info.raw_descriptor, desc,
         "open(merged id) must select one of the identical interfaces"
     );
+}
+
+/// Input and output own one HID handle, and either half may outlive the other.
+#[test]
+fn uhid_report_halves_can_read_and_write_independently() {
+    let _guard = uhid_lock();
+    let descriptor = fixture("vendor.bin");
+    let Some(device) = create_uhid_device("webhid-duplex-test", &descriptor) else {
+        return;
+    };
+    let devices = wait_for_enumeration(1, Some(&descriptor));
+    let (_, _, handle) = crate::hid::open_by_device_id(devices[0].device_id).expect("open hidraw");
+    let (mut reader, mut writer) = handle.into_report_halves();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (written_tx, written_rx) = std::sync::mpsc::channel();
+
+    std::thread::scope(|scope| {
+        let read = scope.spawn(move || {
+            ready_tx.send(()).unwrap();
+            crate::hid::read_with_timeout(&mut reader, 5000, 65)
+        });
+        ready_rx.recv().unwrap();
+        scope.spawn(move || {
+            let result = crate::hid::write_report(&mut writer, 1, &[0x31; 64]);
+            drop(writer);
+            written_tx.send(result).unwrap();
+        });
+        written_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("output must not wait for input")
+            .expect("write output report");
+
+        let mut input = [0x42; 65];
+        input[0] = 1;
+        write_event(device.0, &build_input_event(&input).unwrap()).unwrap();
+        assert_eq!(read.join().unwrap().unwrap(), input);
+    });
 }
